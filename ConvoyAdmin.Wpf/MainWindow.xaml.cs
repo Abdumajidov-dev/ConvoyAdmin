@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using Microsoft.Web.WebView2.Core;
 using ConvoyAdmin.Wpf.ViewModels;
+using System.Text.Json.Serialization;
 
 namespace ConvoyAdmin.Wpf;
 
@@ -126,8 +127,13 @@ public partial class MainWindow : Window
     {
         try
         {
-            var json = e.WebMessageAsJson;
-            var message = JsonSerializer.Deserialize<JavaScriptMessage>(json);
+            // JavaScript sends object directly via postMessage({ event: ..., data: ... })
+            // WebMessageAsJson returns JSON string representation of that object
+            var jsonString = e.WebMessageAsJson;
+            System.Diagnostics.Debug.WriteLine($"[WebView2] Received message: {jsonString}");
+
+            // Deserialize directly to JavaScriptMessage object
+            var message = JsonSerializer.Deserialize<JavaScriptMessage>(jsonString);
 
             if (message == null)
                 return;
@@ -222,7 +228,9 @@ public partial class MainWindow : Window
     /// </summary>
     private class JavaScriptMessage
     {
+        [JsonPropertyName("event")]
         public string Event { get; set; } = string.Empty;
+        [JsonPropertyName("data")]
         public System.Collections.Generic.Dictionary<string, object>? Data { get; set; }
     }
 }

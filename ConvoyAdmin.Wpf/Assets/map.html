@@ -149,7 +149,8 @@
          * Adds or updates an employee marker in real-time mode
          * Called from C# when SignalR receives location update
          */
-        function updateEmployeeMarker(employeeId, lat, lng, name, speed) {
+        function updateEmployeeMarker(data) {
+            const { employeeId, lat, lng, name, speed } = data;
             console.log('[MAP] updateEmployeeMarker called:', { employeeId, lat, lng, name, speed, isRealtimeMode });
 
             if (!isRealtimeMode) {
@@ -221,7 +222,8 @@
          * Switches to history mode and displays route polyline
          * Called from C# when user selects date filter
          */
-        function showHistoricalRoute(points, visits) {
+        function showHistoricalRoute(data) {
+            const { points, visits } = data;
             isRealtimeMode = false;
 
             // Clear real-time markers
@@ -311,13 +313,14 @@
         /**
          * Centers map on specific employee
          */
-        function centerOnEmployee(employeeId) {
+        function centerOnEmployee(data) {
+            const employeeId = data.employeeId;
             if (markers[employeeId]) {
                 const latLng = markers[employeeId].getLatLng();
                 map.setView(latLng, 15);
 
                 // Highlight selected marker
-                highlightMarker(employeeId);
+                highlightMarker({ employeeId: employeeId });
             }
         }
 
@@ -331,7 +334,8 @@
         /**
          * Highlights a specific marker
          */
-        function highlightMarker(employeeId) {
+        function highlightMarker(data) {
+            const employeeId = data.employeeId;
             // Remove highlight from all markers
             Object.values(markers).forEach(marker => {
                 const element = marker.getElement();

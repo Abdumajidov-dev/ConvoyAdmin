@@ -9,9 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Technology Stack
 
 - **Framework**: WPF with .NET 10 (net10.0-windows)
-- **Real-time Communication**: SignalR Client (to be added)
+- **Real-time Communication**: SignalR Client 8.0
+- **Map Display**: Leaflet.js via WebView2
 - **Backend API**: ASP.NET Core 8.0 (separate repository)
 - **Database**: PostgreSQL (backend)
+- **Architecture**: MVVM with Dependency Injection
 
 ## Build and Run Commands
 
@@ -26,47 +28,49 @@ dotnet run --project ConvoyAdmin.Wpf/ConvoyAdmin.Wpf.csproj
 dotnet clean ConvoyAdmin.Wpf/ConvoyAdmin.Wpf.csproj
 ```
 
-## Required NuGet Packages (Not Yet Added)
+## NuGet Packages
 
-The following packages need to be added to implement SignalR connectivity:
+All required packages are already installed:
 
-```bash
-dotnet add ConvoyAdmin.Wpf/ConvoyAdmin.Wpf.csproj package Microsoft.AspNetCore.SignalR.Client
-dotnet add ConvoyAdmin.Wpf/ConvoyAdmin.Wpf.csproj package Microsoft.Extensions.DependencyInjection
-dotnet add ConvoyAdmin.Wpf/ConvoyAdmin.Wpf.csproj package System.Net.Http.Json
-```
+- `Microsoft.AspNetCore.SignalR.Client` (8.0.0) - SignalR WebSocket client
+- `Microsoft.Web.WebView2` (1.0.2739.15) - For embedding Leaflet map
+- `Microsoft.Extensions.DependencyInjection` (8.0.0) - Dependency injection container
+- `System.Net.Http.Json` (8.0.0) - HTTP client JSON extensions
 
 ## Architecture Overview
 
-### Current State
-The project is a freshly scaffolded WPF application with:
-- Basic `App.xaml` and `MainWindow.xaml` structure
-- No SignalR integration yet
-- No map display yet
-- No services or ViewModels implemented
-
-### Planned Architecture
+The application is fully implemented using MVVM pattern with the following structure:
 
 ```
 ConvoyAdmin.Wpf/
 ├── Services/
-│   ├── SignalRService.cs       # SignalR hub connection and event handling
-│   ├── ApiService.cs            # REST API client for user/location data
-│   └── MapService.cs            # Map marker management logic
+│   ├── SignalRService.cs             # SignalR hub connection with auto-reconnect
+│   ├── ApiService.cs                 # REST API client for employees/locations
+│   ├── VisitCalculationService.cs    # Dwell time calculation (30m radius, 5min gap)
+│   └── CsvExportService.cs           # CSV report generation
 ├── ViewModels/
-│   ├── MainViewModel.cs         # Main window MVVM logic
-│   ├── MapViewModel.cs          # Map display state
-│   └── DriverListViewModel.cs  # Driver list state
-├── Views/
-│   ├── MainWindow.xaml          # Main application window (exists)
-│   ├── MapView.xaml             # Map display component
-│   └── DriverListView.xaml     # Driver list panel
+│   ├── MainViewModel.cs              # Primary application logic (400+ lines)
+│   ├── ViewModelBase.cs              # INotifyPropertyChanged base class
+│   └── RelayCommand.cs               # ICommand implementation
 ├── Models/
-│   ├── Driver.cs                # Driver entity
-│   ├── LocationUpdate.cs        # Location update DTO
-│   └── ConnectionState.cs       # SignalR connection state
-└── App.xaml.cs                  # Application startup (exists)
+│   ├── Employee.cs                   # Employee entity with online status
+│   ├── LocationPoint.cs              # GPS location with timestamp
+│   ├── Visit.cs                      # Calculated visit/dwell time
+│   ├── EmployeeDailySummary.cs       # Daily aggregation model
+│   └── DTOs.cs                       # API data transfer objects
+├── Assets/
+│   └── map.html                      # Leaflet map with JavaScript interop
+├── MainWindow.xaml                   # Main UI (517 lines)
+├── MainWindow.xaml.cs                # WebView2 code-behind
+└── App.xaml.cs                       # DI container setup
 ```
+
+### Key Architecture Patterns
+
+- **MVVM**: Clean separation between UI (View), logic (ViewModel), and data (Model)
+- **Dependency Injection**: Services registered in `App.xaml.cs` and injected into MainViewModel
+- **WebView2 Interop**: C# ↔ JavaScript bridge for map control
+- **Thread Safety**: SignalR events use `Dispatcher.Invoke()` for UI updates
 
 ## Backend API Integration
 
@@ -142,41 +146,62 @@ Backend has seeded test users:
 - User ID 2: Haydovchi 2 (+998901234568)
 - User ID 3: Haydovchi 3 (+998901234569)
 
-## Core Features to Implement
+## Implemented Features
 
-1. **Real-time Map Display**
-   - Display all active drivers on a map (Bing Maps, Google Maps via WebView2, or Mapsui)
-   - Update marker positions in real-time as SignalR events arrive
-   - Show driver info tooltip on marker click
+### Real-Time Tracking Mode
+- Live GPS location updates via SignalR WebSocket
+- Real-time marker position updates on Leaflet map
+- Online/offline status indicators (green = online, red = offline)
+- Auto-reconnect with Admin group rejoin on connection loss
+- Thread-safe UI updates using `Dispatcher.Invoke()`
 
-2. **SignalR Integration**
-   - Connect to hub on startup
-   - Join Admin group
-   - Handle auto-reconnect and rejoin Admin group
-   - Listen for `LocationUpdated` events
+### Historical Route View
+- Date range filtering (From/To date pickers)
+- Employee-specific historical route display as blue polyline
+- Automatic visit/dwell time calculation using Haversine formula
+- Visit markers displayed as numbered circles on map
+- 30-meter radius grouping with 5-minute gap detection
 
-3. **Driver List Panel**
-   - Display all drivers with current status (online/offline based on last update time)
-   - Show last update time, current speed, location
-   - Click to center map on driver
+### Visit/Dwell Time Calculation
+- `VisitCalculationService.cs` implements geofencing algorithm:
+  - Groups location points within 30 meters using Haversine distance
+  - Detects new visits when time gap exceeds 5 minutes
+  - Dynamically recalculates visit center as weighted average
+  - Calculates total duration for each visit
 
-4. **Activity Log**
-   - Real-time scrolling log of location updates
-   - Format: `[HH:mm:ss] Driver Name: [Lat, Lng] | Speed: XX km/h`
-   - Auto-scroll to latest entry
+### Map Features (Leaflet via WebView2)
+- OpenStreetMap tiles (no API key required)
+- Marker clustering for better performance
+- Custom marker icons with employee initials
+- Tooltips showing employee name, phone, last update time
+- Click interactions (marker click, map pan/zoom)
+- Real-time and historical mode support
 
-5. **Connection Status Bar**
-   - Show SignalR connection state (Connected/Disconnected/Reconnecting)
-   - Display count of active drivers
-   - Show last activity timestamp
+### CSV Export
+- Export daily summaries with all visits
+- Includes employee info, visit locations, durations
+- Suggested filename generation with date range
+- Windows file save dialog integration
 
-## Map Library Options
-
-- **Bing Maps WPF Control** - Native WPF control, requires Bing Maps API key
-- **Google Maps via WebView2** - Embed Google Maps in WebView2, requires Google Maps API key
-- **Mapsui** - Open-source .NET map library, supports OpenStreetMap (no API key required)
+### User Interface
+- Search bar with employee name filtering
+- Date range selectors for historical data
+- Employee list panel with online status
+- Details panel showing selected employee visits
+- Connection status bar with real-time indicator
+- Loading indicators for async operations
 
 ## Development Workflow
+
+### Configuration Before First Run
+
+Update the following constants in `ConvoyAdmin.Wpf/App.xaml.cs`:
+
+```csharp
+private const string API_BASE_URL = "http://localhost:5084";
+private const string SIGNALR_HUB_URL = "http://localhost:5084/hubs/location";
+private const string AUTH_TOKEN = "your-jwt-token-here";  // If authentication required
+```
 
 ### Starting the Backend API
 The backend API must be running for the admin panel to work:
@@ -194,19 +219,95 @@ Use the HTML test client at `http://localhost:5084/signalr-test.html` to verify:
 - Admin group broadcasting works
 - Location updates are being sent
 
-## Important Behavioral Notes
+### WebView2 Runtime Requirement
+The application requires Microsoft Edge WebView2 Runtime. It's typically pre-installed on Windows 10/11, but if missing, download from: https://developer.microsoft.com/microsoft-edge/webview2/
 
-- Only admins receive `LocationUpdated` broadcasts (drivers do NOT)
+## Important Implementation Details
+
+### C# ↔ JavaScript Bridge
+The application uses WebView2 to embed Leaflet map. Communication happens bidirectionally:
+
+**C# calling JavaScript** (`MainWindow.xaml.cs`):
+```csharp
+// Property that ViewModel uses to execute map commands
+public Action<string, object>? ExecuteMapJavaScript { get; set; }
+
+// In WebView2_NavigationCompleted:
+ExecuteMapJavaScript = (functionName, data) =>
+{
+    var json = JsonSerializer.Serialize(data);
+    var script = $"{functionName}({json})";
+    _ = MapWebView.CoreWebView2.ExecuteScriptAsync(script);
+};
+```
+
+**JavaScript calling C#** (`Assets/map.html`):
+```javascript
+// Send message to C#
+window.chrome.webview.postMessage({
+    event: "MarkerClicked",
+    data: { employeeId: 123 }
+});
+```
+
+**Handling messages in C#** (`MainWindow.xaml.cs`):
+```csharp
+MapWebView.CoreWebView2.WebMessageReceived += (sender, args) =>
+{
+    var json = args.TryGetWebMessageAsString();
+    var message = JsonSerializer.Deserialize<WebMessage>(json);
+    // Process message
+};
+```
+
+### Visit Calculation Algorithm
+
+Constants in `VisitCalculationService.cs`:
+```csharp
+private const double VISIT_RADIUS_METERS = 30.0;      // Grouping radius
+private const int MAX_TIME_GAP_MINUTES = 5;           // Time gap detection
+```
+
+Key logic:
+1. Sort location points by timestamp
+2. For each point, calculate distance to current visit center using Haversine formula
+3. If distance ≤ 30m AND time gap ≤ 5min: add to current visit, recalculate center
+4. Otherwise: finalize current visit, start new visit
+5. Visit center is weighted average of all points in the visit
+
+### Mode Switching
+
+The application operates in two mutually exclusive modes:
+
+**Real-Time Mode** (default):
+- SignalR connection active
+- All employees shown on map with live updates
+- Employee list shows online/offline status
+- Details panel empty until employee clicked
+
+**Historical Mode** (triggered by search with date range):
+- SignalR events ignored (still connected)
+- Single employee shown with route polyline
+- Visit markers displayed
+- Details panel shows calculated visits
+
+Switching back: Click "Clear Filter" button to return to real-time mode.
+
+## Behavioral Notes
+
+- Only admins receive `LocationUpdated` broadcasts (drivers do NOT receive them)
+- Admin group membership is REQUIRED - must call `JoinAdminGroup()` after connect AND after every reconnect
+- SignalR events arrive on background threads - MUST use `Dispatcher.Invoke()` for all UI updates
 - Coordinates in `LocationUpdated` events are doubles (not strings)
-- Phone numbers must be unique per user
+- All timestamps from API are in UTC - convert to local time for display
+- Phone numbers must be unique per user in backend
 - All user operations use soft delete (set `IsActive = false`)
-- CORS is enabled on backend for all origins (development only)
+- WebView2 requires `Assets/map.html` to be copied to output directory (configured in .csproj)
 
-## References
+## Additional Documentation
 
-See `ADMIN_PANEL_README.md` for:
-- Complete backend API documentation
-- Detailed SignalR integration examples
-- Full data model specifications
-- Step-by-step SignalRService implementation guide
-- Testing checklist
+See companion documentation files for more details:
+- `ADMIN_PANEL_README.md` - Complete backend API documentation, SignalR hub details, data models
+- `IMPLEMENTATION_SUMMARY.md` - Full features checklist, code statistics, all implemented components
+- `WPF_IMPLEMENTATION_GUIDE.md` - Comprehensive architecture guide, code walkthroughs, troubleshooting
+- `QUICK_START.md` - 5-minute setup guide for first-time configuration
