@@ -81,3 +81,39 @@ public class LocationHistoryRequest
     public DateTime FromDate { get; set; }
     public DateTime ToDate { get; set; }
 }
+
+/// <summary>
+/// Response DTO for date-range endpoint
+/// Backend returns: { userId, startDate, endDate, count, locations: [...] }
+/// </summary>
+public class DateRangeResponse
+{
+    public int UserId { get; set; }
+    public DateTime StartDate { get; set; }
+    public DateTime EndDate { get; set; }
+    public int Count { get; set; }
+    public List<LocationResponseDto> Locations { get; set; } = new();
+}
+
+/// <summary>
+/// Response DTO for all-users date endpoint
+/// Backend returns: { date, userCount, totalLocations, users: [...] }
+/// </summary>
+public class AllUsersDateResponse
+{
+    public string Date { get; set; } = string.Empty;
+    public int UserCount { get; set; }
+    public int TotalLocations { get; set; }
+    public List<UserLocationsGroup> Users { get; set; } = new();
+}
+
+/// <summary>
+/// User locations group within AllUsersDateResponse
+/// </summary>
+public class UserLocationsGroup
+{
+    public int UserId { get; set; }
+    public string UserName { get; set; } = string.Empty;
+    public int LocationCount { get; set; }
+    public List<LocationResponseDto> Locations { get; set; } = new();
+}

@@ -59,7 +59,10 @@ ConvoyAdmin.Wpf/
 │   ├── EmployeeDailySummary.cs       # Daily aggregation model
 │   └── DTOs.cs                       # API data transfer objects
 ├── Assets/
-│   └── map.html                      # Leaflet map with JavaScript interop
+│   ├── map.html                      # Leaflet map with JavaScript interop
+│   ├── map.js                        # Main map JavaScript module (imported by map.html)
+│   ├── lineVisit.js                  # Historical route rendering module
+│   └── style.css                     # Map and marker styling
 ├── MainWindow.xaml                   # Main UI (517 lines)
 ├── MainWindow.xaml.cs                # WebView2 code-behind
 └── App.xaml.cs                       # DI container setup
@@ -102,13 +105,19 @@ public class LocationUpdateData
 2. **Reconnection**: Auto-reconnect with `.WithAutomaticReconnect()` → **MUST rejoin Admin group after reconnect**
 3. **Shutdown**: Leave Admin group → Disconnect
 
-### REST API Endpoints (Optional)
+### REST API Endpoints
 
 Base URL: `http://localhost:5084/api`
 
+**Employee/User Endpoints:**
 - `GET /user` - List all active users (drivers)
-- `GET /location/user/{userId}?limit=100` - Get location history for specific driver
-- `GET /location/latest` - Get latest location for all drivers
+- `GET /user/{id}` - Get specific user by ID
+
+**Location Endpoints:**
+- `GET /location/user/{userId}/date-range?startDate={yyyy-MM-dd}&endDate={yyyy-MM-dd}` - Get location history for specific driver within date range (primary endpoint for historical data)
+- `GET /location/latest` - Get latest location for all drivers (optional, used for initializing real-time map)
+
+**Note:** The application primarily uses the date-range endpoint for historical route viewing. The `GetEmployeeLocationsAsync` method in `ApiService.cs` formats dates as UTC and expects a `DateRangeResponse` containing `{ userId, startDate, endDate, count, locations: [...] }`.
 
 ## Critical Implementation Notes
 
@@ -219,13 +228,48 @@ Use the HTML test client at `http://localhost:5084/signalr-test.html` to verify:
 - Admin group broadcasting works
 - Location updates are being sent
 
+### Debugging
+The application uses `System.Diagnostics.Debug.WriteLine()` for logging. To view logs:
+- Run from Visual Studio: View logs in Output window (Debug output)
+- Run from command line: Logs only visible when debugger is attached
+- SignalR events are prefixed with `[SignalR]`
+- Map JavaScript logs are prefixed with `[MAP]` (visible in browser DevTools if debugging WebView2)
+
 ### WebView2 Runtime Requirement
 The application requires Microsoft Edge WebView2 Runtime. It's typically pre-installed on Windows 10/11, but if missing, download from: https://developer.microsoft.com/microsoft-edge/webview2/
+
+### Asset File Configuration
+**IMPORTANT**: When adding new files to `Assets/`, they must be configured in `.csproj` to copy to output directory:
+
+```xml
+<ItemGroup>
+  <None Update="Assets\map.html">
+    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+  </None>
+  <None Update="Assets\map.js">
+    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+  </None>
+  <None Update="Assets\lineVisit.js">
+    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+  </None>
+  <None Update="Assets\style.css">
+    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+  </None>
+</ItemGroup>
+```
+
+Without this configuration, the files won't be available at runtime and the map will fail to load.
 
 ## Important Implementation Details
 
 ### C# ↔ JavaScript Bridge
-The application uses WebView2 to embed Leaflet map. Communication happens bidirectionally:
+The application uses WebView2 to embed Leaflet map. Communication happens bidirectionally.
+
+**JavaScript Architecture**:
+- `map.html` - Main HTML container, imports map.js as ES6 module
+- `map.js` - Core map initialization and real-time marker updates
+- `lineVisit.js` - ES6 module for historical route rendering (imported by map.js)
+- `style.css` - Custom styling for markers and map elements
 
 **C# calling JavaScript** (`MainWindow.xaml.cs`):
 ```csharp
@@ -302,7 +346,7 @@ Switching back: Click "Clear Filter" button to return to real-time mode.
 - All timestamps from API are in UTC - convert to local time for display
 - Phone numbers must be unique per user in backend
 - All user operations use soft delete (set `IsActive = false`)
-- WebView2 requires `Assets/map.html` to be copied to output directory (configured in .csproj)
+- WebView2 assets (`map.html`, `map.js`, `lineVisit.js`, `style.css`) must be copied to output directory (configured in .csproj with `CopyToOutputDirectory`)
 
 ## Additional Documentation
 
@@ -311,3 +355,4 @@ See companion documentation files for more details:
 - `IMPLEMENTATION_SUMMARY.md` - Full features checklist, code statistics, all implemented components
 - `WPF_IMPLEMENTATION_GUIDE.md` - Comprehensive architecture guide, code walkthroughs, troubleshooting
 - `QUICK_START.md` - 5-minute setup guide for first-time configuration
+- `MOCK_DATA_TESTING.md` - Guide for testing with mock GPS data (Note: Mock data implementation referenced in this doc may not be currently implemented in codebase)

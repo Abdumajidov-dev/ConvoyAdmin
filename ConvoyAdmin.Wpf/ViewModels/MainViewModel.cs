@@ -388,29 +388,33 @@ public class MainViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Clears all filters and returns to realtime mode
     /// </summary>
-    private void ExecuteClearFilter()
+    private async void ExecuteClearFilter()
     {
         SearchText = string.Empty;
         FromDate = null;
         ToDate = null;
         SelectedEmployee = null;
         CurrentSummary = null;
-        Visits.Clear();
+        //Visits.Clear();
 
         FilteredEmployees = new ObservableCollection<Employee>(_allEmployees);
 
         // Switch back to realtime mode
         IsRealtimeMode = true;
         ExecuteMapJavaScript?.Invoke("switchToRealtimeMode", new { });
-        ExecuteMapJavaScript?.Invoke("clearAllMarkers", new { });
 
-        // Reload latest locations
-        _ = Task.Run(async () =>
+        StatusMessage = "Reloading latest locations...";
+
+        // Reload latest locations on UI thread
+        try
         {
             await LoadLatestLocationsAsync();
-        });
-
-        StatusMessage = $"Real-time mode - Tracking {OnlineEmployeesCount} employees";
+            StatusMessage = $"Real-time mode - Tracking {OnlineEmployeesCount} employees";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to reload locations: {ex.Message}";
+        }
     }
 
     // ====================================
@@ -508,10 +512,50 @@ public class MainViewModel : ViewModelBase, IDisposable
         if (SelectedEmployee == null)
             return;
 
-        // Center map on selected employee
-        if (IsRealtimeMode && SelectedEmployee.CurrentLocation != null)
+        // Center map on selected employee in real-time mode
+        if (IsRealtimeMode)
         {
-            ExecuteCenterOnEmployee(SelectedEmployee);
+            if (SelectedEmployee.CurrentLocation != null)
+            {
+                ExecuteCenterOnEmployee(SelectedEmployee);
+            }
+            else
+            {
+                // If no current location, try to load latest location
+                StatusMessage = $"Loading location for {SelectedEmployee.FullName}...";
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var locations = await _apiService.GetLatestLocationsAsync();
+                        if (locations.TryGetValue(SelectedEmployee.Id, out var location))
+                        {
+                            Application.Current.Dispatcher.Invoke(() =>
+                            {
+                                SelectedEmployee.CurrentLocation = location;
+                                SelectedEmployee.LastUpdateTime = location.Timestamp;
+                                UpdateEmployeeMarkerOnMap(SelectedEmployee);
+                                ExecuteCenterOnEmployee(SelectedEmployee);
+                                StatusMessage = $"Showing {SelectedEmployee.FullName}";
+                            });
+                        }
+                        else
+                        {
+                            Application.Current.Dispatcher.Invoke(() =>
+                            {
+                                StatusMessage = $"No location available for {SelectedEmployee.FullName}";
+                            });
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Application.Current.Dispatcher.Invoke(() =>
+                        {
+                            StatusMessage = $"Failed to load location: {ex.Message}";
+                        });
+                    }
+                });
+            }
         }
     }
 

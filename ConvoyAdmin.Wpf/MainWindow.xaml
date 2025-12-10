@@ -122,13 +122,13 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Search Label -->
+                <!-- Search Label --><!--
                 <TextBlock Grid.Column="0"
                            Text="Search Employee:"
                            VerticalAlignment="Center"
                            FontSize="14"
                            FontWeight="SemiBold"
-                           Margin="0,0,10,0"/>
+                           Margin="0,0,10,0"/>-->
 
                 <!-- Search TextBox -->
                 <TextBox Grid.Column="1"

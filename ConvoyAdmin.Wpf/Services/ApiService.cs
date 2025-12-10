@@ -117,8 +117,8 @@ public class ApiService
 
     /// <summary>
     /// Fetches historical location data for a specific employee within a date range
-    /// Endpoint: GET /api/location/user/{userId}?limit={limit}
-    /// Note: Backend might not support from/to filtering, so we filter client-side
+    /// NEW: Uses date-range endpoint from backend
+    /// Endpoint: GET /api/location/user/{userId}/date-range?startDate={from}&endDate={to}
     /// </summary>
     public async Task<List<LocationPoint>> GetEmployeeLocationsAsync(
         int employeeId,
@@ -128,27 +128,38 @@ public class ApiService
     {
         try
         {
-            // Fetch locations from API
-            var response = await _httpClient.GetFromJsonAsync<List<LocationResponseDto>>(
-                $"/api/location/user/{employeeId}?limit={limit}");
+            System.Diagnostics.Debug.WriteLine($"[API] Fetching locations for employee {employeeId} from {fromDate:yyyy-MM-dd} to {toDate:yyyy-MM-dd}");
 
-            if (response == null || response.Count == 0)
+            // Format dates as UTC for API
+            var startDate = fromDate.Date.ToString("yyyy-MM-dd");
+            var endDate = toDate.Date.ToString("yyyy-MM-dd");
+
+            // Use new date-range endpoint
+            var url = $"/api/location/user/{employeeId}/date-range?startDate={startDate}&endDate={endDate}";
+            System.Diagnostics.Debug.WriteLine($"[API] URL: {url}");
+
+            // Backend returns: { userId, startDate, endDate, count, locations: [...] }
+            var response = await _httpClient.GetFromJsonAsync<DateRangeResponse>(url);
+
+            if (response == null || response.Locations == null || response.Locations.Count == 0)
+            {
+                System.Diagnostics.Debug.WriteLine("[API] No locations returned");
                 return new List<LocationPoint>();
+            }
+
+            System.Diagnostics.Debug.WriteLine($"[API] ✅ Received {response.Locations.Count} locations");
 
             // Convert DTOs to domain models
-            var locations = response.Select(dto => dto.ToLocationPoint()).ToList();
-
-            // Filter by date range (UTC comparison)
-            var fromDateUtc = fromDate.ToUniversalTime();
-            var toDateUtc = toDate.ToUniversalTime().AddDays(1).AddSeconds(-1); // End of day
-
-            return locations
-                .Where(l => l.Timestamp >= fromDateUtc && l.Timestamp <= toDateUtc)
+            var locations = response.Locations
+                .Select(dto => dto.ToLocationPoint())
                 .OrderBy(l => l.Timestamp)
                 .ToList();
+
+            return locations;
         }
         catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[API] ❌ Error: {ex.Message}");
             throw new Exception($"Failed to fetch locations for employee {employeeId}: {ex.Message}", ex);
         }
     }
@@ -188,6 +199,56 @@ public class ApiService
             // Log error but don't crash - real-time mode will work via SignalR
             System.Diagnostics.Debug.WriteLine($"Failed to fetch latest locations: {ex.Message}");
             return new Dictionary<int, LocationPoint>();
+        }
+    }
+
+    /// <summary>
+    /// Fetches locations for all employees on a specific date
+    /// NEW: For viewing all employees on one day without selecting specific employee
+    /// Endpoint: GET /api/location/all-users/date?date={date}
+    /// </summary>
+    public async Task<Dictionary<int, List<LocationPoint>>> GetAllEmployeesLocationsByDateAsync(DateTime date)
+    {
+        try
+        {
+            var dateString = date.Date.ToString("yyyy-MM-dd");
+            var url = $"/api/location/all-users/date?date={dateString}";
+
+            System.Diagnostics.Debug.WriteLine($"[API] Fetching all employees locations for {dateString}");
+            System.Diagnostics.Debug.WriteLine($"[API] URL: {url}");
+
+            // Backend returns: { date, userCount, totalLocations, users: [...] }
+            var response = await _httpClient.GetFromJsonAsync<AllUsersDateResponse>(url);
+
+            if (response == null || response.Users == null || response.Users.Count == 0)
+            {
+                System.Diagnostics.Debug.WriteLine("[API] No data returned");
+                return new Dictionary<int, List<LocationPoint>>();
+            }
+
+            System.Diagnostics.Debug.WriteLine($"[API] ✅ Received data for {response.UserCount} employees, {response.TotalLocations} total locations");
+
+            // Convert to dictionary: userId -> List<LocationPoint>
+            var result = new Dictionary<int, List<LocationPoint>>();
+
+            foreach (var userGroup in response.Users)
+            {
+                var locations = userGroup.Locations
+                    .Select(dto => dto.ToLocationPoint())
+                    .OrderBy(l => l.Timestamp)
+                    .ToList();
+
+                result[userGroup.UserId] = locations;
+
+                System.Diagnostics.Debug.WriteLine($"[API] Employee {userGroup.UserId} ({userGroup.UserName}): {locations.Count} locations");
+            }
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[API] ❌ Error: {ex.Message}");
+            throw new Exception($"Failed to fetch all employees locations for date: {ex.Message}", ex);
         }
     }
 
